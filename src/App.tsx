@@ -20,7 +20,6 @@ import { IntelligencePanel } from './intelligence/IntelligencePanel'
 import { loadRouterConfig, ROUTER_DEFAULTS, type RouterConfig } from './ai/routerConfig'
 import { askHybrid, type AskOutcome, type AskScopeDoc } from './ai/hybridAsk'
 import { listApprovedDocs, saveApprovedDoc, type StoredDoc } from './sync/docStore'
-import { firebaseSyncAdapter, syncDocument } from './sync/firestoreSync'
 import { TrendsPanel } from './sync/TrendsPanel'
 import {
   createAppScanQueue,
@@ -48,7 +47,7 @@ function getScanQueue(): ScanQueue {
 }
 
 function App() {
-  const { user, loading } = useAuth()
+  const { loading } = useAuth()
   const [results, setResults] = useState<LabResult[]>([])
   const [docDate, setDocDate] = useState<string | null>(null)
   const [docId, setDocId] = useState<string | null>(null)
@@ -69,10 +68,9 @@ function App() {
   const [onDeviceAvailable, setOnDeviceAvailable] = useState<boolean | null>(null)
   const [config, setConfig] = useState<RouterConfig>(ROUTER_DEFAULTS)
 
-  // Local document registry. (Cloud sync UI is intentionally absent from
-  // this build — everything stays on-device.)
+  // Local document registry. (Cloud sync is intentionally absent from this
+  // build — everything stays on-device.)
   const [docs, setDocs] = useState<StoredDoc[]>([])
-  const [syncStatus, setSyncStatus] = useState<string | null>(null)
 
   // Retrieval index is owned by RetrievalSection (built per approved doc).
 
@@ -300,9 +298,6 @@ function App() {
         labResults: results,
       })
       await refreshDocs()
-      if (user !== null) {
-        await syncCurrentDoc(approvedRedaction)
-      }
       setApproved(approvedRedaction)
     } catch (err) {
       setApproveError(
@@ -310,30 +305,6 @@ function App() {
       )
     } finally {
       setApproving(false)
-    }
-  }
-
-  async function syncCurrentDoc(approvedRedaction: ApprovedRedaction): Promise<void> {
-    if (user === null || docId === null || docLabel === null) return
-    setSyncStatus('Syncing redacted content…')
-    try {
-      const docChunks = chunkLines({
-        docId,
-        lines: approvedRedaction.redacted.text.split('\n'),
-      })
-      await syncDocument(await firebaseSyncAdapter(), user.uid, {
-        docId,
-        label: docLabel,
-        docDate,
-        chunks: docChunks,
-        labResults: results,
-      })
-      setSyncStatus('Synced redacted chunks + lab rows to your account.')
-    } catch (err) {
-      setSyncStatus(
-        `Sync failed: ${err instanceof Error ? err.message : 'unknown error'} — ` +
-          'your data stays local.',
-      )
     }
   }
 
@@ -437,21 +408,6 @@ function App() {
                     Optional cloud sync is not part of this demo — your data
                     never leaves this device.
                   </p>
-                  {user !== null && (
-                    <p>
-                      <button
-                        type="button"
-                        onClick={() => void syncCurrentDoc(approved)}
-                      >
-                        Sync this document now
-                      </button>
-                    </p>
-                  )}
-                  {syncStatus && <p role="status">{syncStatus}</p>}
-                  <details>
-                    <summary>See exactly what the cloud would receive</summary>
-                    <pre className="redacted-preview">{approved.redacted.text}</pre>
-                  </details>
                 </section>
 
                 <RetrievalSection

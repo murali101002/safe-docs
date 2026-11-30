@@ -134,6 +134,12 @@ hold clean renders to the same bar and count a wrong number as a failure.
   3–5 "questions for my doctor" from flagged rows, and a map-reduce summary
   with a progress bar — all on-device, all airplane-mode-safe.
 
+**Note on the deployed demo build:** it ships **pure local-only** — no
+sign-in UI and nothing is ever written to Firestore. Opt-in sync of
+redacted chunks + lab rows is implemented behind auth
+(`src/sync/firestoreSync.ts`, owner-only rules, guard-tested payload) and
+can be re-enabled by restoring the sign-in flow.
+
 ## Photo scanning (stretch)
 
 Photos are read entirely on-device: preprocessed in an image Web Worker,
