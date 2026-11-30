@@ -66,9 +66,26 @@ interface ParsedValueCell {
 
 const FLAG_LETTERS = new Set(['H', 'L', 'N'])
 
-/** Single-letter out-of-range marker, as its own cell. */
+/** Word forms a report may print instead of the letter ("HIGH", "low"). */
+const FLAG_WORDS: Record<string, 'H' | 'L' | 'N'> = {
+  high: 'H',
+  low: 'L',
+  normal: 'N',
+}
+
+/** Out-of-range marker as its own cell: a letter or the full word. */
 function isFlagLikeCell(text: string): boolean {
-  return FLAG_LETTERS.has(text.toUpperCase()) && text.length === 1
+  return toFlagValue(text) !== null
+}
+
+/** Map a printed flag (letter or word) to the canonical flag value. */
+function toFlagValue(text: string): 'H' | 'L' | 'N' | null {
+  const t = text.trim()
+  if (t.length === 1) {
+    const upper = t.toUpperCase()
+    return FLAG_LETTERS.has(upper) ? (upper as 'H' | 'L' | 'N') : null
+  }
+  return FLAG_WORDS[t.toLowerCase()] ?? null
 }
 
 /**
@@ -78,7 +95,7 @@ function isFlagLikeCell(text: string): boolean {
 const UNIT_WORDS = new Set([
   'mg', 'g', 'kg', 'ml', 'l', 'dl', 'ul', 'µl', 'fl', 'pg', 'ng', 'µg',
   'iu', 'u', 'mu', 'µu', 'meq', 'mmol', 'µmol', 'mmhg', 'kpa', 'sec',
-  'min', 'hr', 'ratio', 'au', 'eu', 'tu', 'ph',
+  'min', 'hr', 'ratio', 'au', 'eu', 'tu', 'ph', 'percent', 'pct',
 ])
 
 function isUnitLikeCell(text: string): boolean {
@@ -96,13 +113,15 @@ function parseValueCell(raw: string): ParsedValueCell | null {
   let t = raw.trim()
   if (t === '') return null
 
-  // Trailing single-letter flag ("13.5 H"); only if what remains starts
-  // with a number/</> so unit-less names like "Column N" are not values.
+  // Trailing flag ("13.5 H" or "6.1 HIGH"); only if what remains starts
+  // with a number/</> so unit-less names like "Column Normal" are not values.
   let flag: ParsedValueCell['flag'] = null
-  const flagMatch = /^(.+[.\d])\s+([HLN])$/i.exec(t)
+  const letterFlagMatch = /^(.+[.\d])\s+([HLN])$/i.exec(t)
+  const wordFlagMatch = /^(.+[.\d])\s+(high|low|normal)$/i.exec(t)
+  const flagMatch = letterFlagMatch ?? wordFlagMatch
   if (flagMatch) {
     t = flagMatch[1].trim()
-    flag = flagMatch[2].toUpperCase() as ParsedValueCell['flag']
+    flag = toFlagValue(flagMatch[2])
   }
 
   // Optional comparison prefix ("<0.5").
@@ -328,7 +347,7 @@ export function parseRowsDetailed(rows: PdfRow[]): ParseRowsResult {
           break // reference is always the last cell of a column group
         }
         if (flag === null && isFlagLikeCell(text)) {
-          flag = text.toUpperCase() as LabResult['flag']
+          flag = toFlagValue(text)
           continue
         }
         if (unit === null && isUnitLikeCell(text)) {

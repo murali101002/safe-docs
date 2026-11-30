@@ -559,22 +559,21 @@ function RetrievalSection({
   }
 
   if (indexError !== null || !indexReady) {
+    // Indexing failed (e.g. the embedding model could not download) — the
+    // ask path still works with keyword-only retrieval, so never disable it.
     return (
       <>
         {indexError !== null && (
           <p role="status" className="intel-panel">
-            On-device search is unavailable ({indexError}). The embedding model
-            downloads once; try again while online.
+            Semantic search is unavailable ({indexError}). Answers continue
+            with keyword matching.
           </p>
         )}
         <IntelligencePanel
           docId={docId}
           chunks={docChunks}
-          ask={async () => {
-            throw new Error(
-              'the on-device index is unavailable — answers are disabled until the model is cached',
-            )
-          }}
+          ask={ask}
+          onRan={onRan}
           labRows={labRows}
         />
       </>

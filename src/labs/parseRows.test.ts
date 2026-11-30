@@ -65,6 +65,15 @@ describe('parseLabResults', () => {
     expect(results[1].flag).toBe('N')
   })
 
+  it('accepts word flags and spelled-out units ("6.1 percent HIGH")', () => {
+    const results = parseLabResults([
+      row(1, 'Hemoglobin A1c', '6.1', 'percent', 'HIGH', '4.0-5.6'),
+      row(1, 'Vitamin D', '18 LOW', 'ng/mL', '30-100'),
+    ])
+    expect(results[0]).toMatchObject({ test: 'Hemoglobin A1c', value: 6.1, unit: 'percent', flag: 'H' })
+    expect(results[1]).toMatchObject({ test: 'Vitamin D', value: 18, unit: 'ng/mL', flag: 'L' })
+  })
+
   it('parses comma-grouped values and units inside the value cell', () => {
     const results = parseLabResults([
       row(1, 'WBC', '5,200 /µL', '4,000-11,000'),
