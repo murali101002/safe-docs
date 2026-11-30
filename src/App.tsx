@@ -5,6 +5,7 @@ import { useAuth } from './auth/useAuth'
 import { StatusBanner } from './components/StatusBanner'
 import { extractTextItems, groupRows } from './pdf/extract'
 import { parseDocDate, parseLabResults, type LabResult } from './labs/parseRows'
+import { cleanupUnparsedRows } from './labs/nanoCleanup'
 import { LabResultsTable } from './labs/LabResultsTable'
 import { isOnDeviceAvailable } from './ai/hybrid'
 import { detectRedactions, approveRedactions, type ApprovedRedaction } from './redact/pipeline'
@@ -61,7 +62,10 @@ function App() {
   const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(new Set())
   const [customSpans, setCustomSpans] = useState<RedactionSpan[]>([])
   const [approved, setApproved] = useState<ApprovedRedaction | null>(null)
+  const [approving, setApproving] = useState(false)
+  const [approveError, setApproveError] = useState<string | null>(null)
   const [nanoNote, setNanoNote] = useState<string | null>(null)
+  const [cleanupNote, setCleanupNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [parsing, setParsing] = useState(false)
 
@@ -188,15 +192,8 @@ function App() {
       const grouped = groupRows(items)
       const text = grouped.map((row) => row.map((c) => c.text).join(' ')).join('\n')
       const id = `${file.name}::${file.size}`
-      setResults(parseLabResults(grouped))
-      setDocDate(parseDocDate(grouped))
-      setDocText(text)
-      setDocId(id)
-      setDocLabel(file.name)
-      setRemovedIds(new Set())
-      setCustomSpans([])
 
-      // Layer 2 (names/addresses) needs Chrome's on-device model.
+      // On-device availability gates redaction layer 2 and lab-row cleanup.
       let useNano = false
       try {
         useNano = await isOnDeviceAvailable()
@@ -204,6 +201,30 @@ function App() {
         useNano = false
       }
       setOnDeviceAvailable(useNano)
+
+      const parsed = parseLabResults(grouped)
+      // Rescue rows the deterministic parser skipped using on-device cleanup
+      // (familiar layouts skip this entirely — cleanup no-ops then).
+      let recovered: LabResult[] = []
+      try {
+        const { results: cleaned, discarded } = await cleanupUnparsedRows(grouped)
+        recovered = cleaned
+        setCleanupNote(
+          cleaned.length > 0
+            ? `On-device cleanup recovered ${cleaned.length} additional row${cleaned.length === 1 ? '' : 's'} (${discarded} discarded as unreadable) — check them in the table below.`
+            : null,
+        )
+      } catch {
+        setCleanupNote(null) // cleanup is best-effort; parsed results still stand
+      }
+      setResults([...parsed, ...recovered])
+      setDocDate(parseDocDate(grouped))
+      setDocText(text)
+      setDocId(id)
+      setDocLabel(file.name)
+      setRemovedIds(new Set())
+      setCustomSpans([])
+
       setNanoNote(
         useNano
           ? null
@@ -220,6 +241,7 @@ function App() {
       setDocId(null)
       setDocLabel(null)
       setSpans([])
+      setCleanupNote(null)
       setError(err instanceof Error ? err.message : 'Failed to read PDF')
     } finally {
       setParsing(false)
@@ -266,29 +288,43 @@ function App() {
   }
 
   async function onApprove() {
-    if (docText === null || docId === null || docLabel === null) return
-    const all = [...spans, ...customSpans]
-    const approvedRedaction = approveRedactions(
-      docText,
-      docId,
-      all,
-      new Set(all.map((s) => s.id).filter((id) => !removedIds.has(id))),
-    )
-    // Token map + document stay on this device (IndexedDB). Nothing is
-    // sent anywhere unless the user opted into sync.
-    await saveTokenMap(docId, approvedRedaction.tokenMap)
-    await saveApprovedDoc({
-      docId,
-      label: docLabel,
-      docDate,
-      redactedText: approvedRedaction.redacted.text,
-      labResults: results,
-    })
-    await refreshDocs()
-    if (user !== null && syncOptIn) {
-      await syncCurrentDoc(approvedRedaction)
+    if (docText === null || docId === null || docLabel === null) {
+      setApproveError('Nothing to approve yet — load a document first.')
+      return
     }
-    setApproved(approvedRedaction)
+    if (approving) return
+    setApproving(true)
+    setApproveError(null)
+    try {
+      const all = [...spans, ...customSpans]
+      const approvedRedaction = approveRedactions(
+        docText,
+        docId,
+        all,
+        new Set(all.map((s) => s.id).filter((id) => !removedIds.has(id))),
+      )
+      // Token map + document stay on this device (IndexedDB). Nothing is
+      // sent anywhere unless the user opted into sync.
+      await saveTokenMap(docId, approvedRedaction.tokenMap)
+      await saveApprovedDoc({
+        docId,
+        label: docLabel,
+        docDate,
+        redactedText: approvedRedaction.redacted.text,
+        labResults: results,
+      })
+      await refreshDocs()
+      if (user !== null && syncOptIn) {
+        await syncCurrentDoc(approvedRedaction)
+      }
+      setApproved(approvedRedaction)
+    } catch (err) {
+      setApproveError(
+        `Could not save the approval: ${err instanceof Error ? err.message : 'unknown error'}`,
+      )
+    } finally {
+      setApproving(false)
+    }
   }
 
   async function syncCurrentDoc(approvedRedaction: ApprovedRedaction): Promise<void> {
@@ -360,6 +396,7 @@ function App() {
 
         {parsing && <p role="status">Reading document locally…</p>}
         {error && <p role="alert">{error}</p>}
+        {cleanupNote && <p role="status">{cleanupNote}</p>}
 
         {scanning !== null && (
           <ScanPanel
@@ -450,6 +487,8 @@ function App() {
                   onToggle={toggleSpan}
                   onAddCustom={addCustomSpan}
                   onApprove={() => void onApprove()}
+                  approving={approving}
+                  approveError={approveError}
                 />
               )
             )}

@@ -22,6 +22,8 @@ export function RedactionReview({
   onToggle,
   onAddCustom,
   onApprove,
+  approving = false,
+  approveError = null,
 }: {
   text: string
   spans: RedactionSpan[]
@@ -29,6 +31,9 @@ export function RedactionReview({
   onToggle: (spanId: string) => void
   onAddCustom: (start: number, end: number) => void
   onApprove: () => void
+  /** Save-in-progress: disables the button and shows feedback. */
+  approving?: boolean
+  approveError?: string | null
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [selectionNote, setSelectionNote] = useState<string | null>(null)
@@ -123,12 +128,18 @@ export function RedactionReview({
           {selectionNote}
         </p>
       )}
+      {approveError && <p role="alert">{approveError}</p>}
       <p>
         <button type="button" onClick={addFromSelection}>
           Redact selected text
         </button>
-        <button type="button" onClick={onApprove} className="approve">
-          Approve redactions
+        <button
+          type="button"
+          onClick={onApprove}
+          className="approve"
+          disabled={approving}
+        >
+          {approving ? 'Saving on this device…' : 'Approve redactions'}
         </button>
       </p>
     </section>
