@@ -285,7 +285,16 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     file: 'trend-jan.pdf',
-    meta: [REPORT_TITLE, PATIENT, MRN, 'Collected: 2026-01-15'],
+    meta: [
+      REPORT_TITLE,
+      PATIENT,
+      MRN,
+      'DOB: 01/15/1960',
+      'Address: 123 Main Street, Springfield, IL 62704',
+      'Phone: 555-123-4567   Email: jane.testpatient@example.com',
+      'SSN: 123-45-6789',
+      'Collected: 2026-01-15',
+    ],
     columns: COLS_NO_FLAG,
     header: ['Test', 'Result', 'Units', 'Reference Range'],
     docDate: '2026-01-15',
@@ -300,7 +309,16 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     file: 'trend-mar.pdf',
-    meta: [REPORT_TITLE, PATIENT, MRN, 'Collected: 03/15/2026'],
+    meta: [
+      REPORT_TITLE,
+      PATIENT,
+      MRN,
+      'DOB: 01/15/1960',
+      'Address: 123 Main Street, Springfield, IL 62704',
+      'Phone: 555-123-4567   Email: jane.testpatient@example.com',
+      'SSN: 123-45-6789',
+      'Collected: 03/15/2026',
+    ],
     columns: COLS_NO_FLAG,
     header: ['Test', 'Result', 'Units', 'Reference Range'],
     docDate: '2026-03-15',
@@ -373,7 +391,7 @@ async function drawFixture(spec: FixtureSpec, outDir: string): Promise<void> {
   const page = doc.addPage(spec.landscape ? [792, 612] : [612, 792])
   const size = spec.landscape ? 8 : 10
 
-  const { metaStart, metaStep, headerY, firstRowY } = layout(spec)
+  const { metaStart, metaStep, headerY: baseHeaderY, firstRowY: baseFirstRowY } = layout(spec)
 
   // Metadata lines above the table.
   let y = metaStart
@@ -381,6 +399,12 @@ async function drawFixture(spec: FixtureSpec, outDir: string): Promise<void> {
     page.drawText(line, { x: 72, y, size, font })
     y -= metaStep
   }
+
+  // Push the table down when the metadata block is tall, so it never
+  // overlaps the header or first row.
+  const metaEnd = metaStart - metaStep * spec.meta.length
+  const headerY = Math.min(baseHeaderY, metaEnd - 20)
+  const firstRowY = Math.min(baseFirstRowY, headerY - 20)
 
   // Column headers.
   drawCells(page, font, size, spec.columns, spec.header, headerY)
