@@ -71,6 +71,8 @@ function App() {
   // Local document registry. (Cloud sync is intentionally absent from this
   // build — everything stays on-device.)
   const [docs, setDocs] = useState<StoredDoc[]>([])
+  // Which registered docs search/trends should use; null = all.
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string> | null>(null)
 
   // Retrieval index is owned by RetrievalSection (built per approved doc).
 
@@ -112,7 +114,10 @@ function App() {
    */
   const ask = useCallback(
     async (question: string): Promise<AskOutcome> => {
-      let scope: AskScopeDoc[] = docs.map((doc) => ({
+      const inScopeDocs = docs.filter(
+        (doc) => selectedDocIds === null || selectedDocIds.has(doc.docId),
+      )
+      let scope: AskScopeDoc[] = inScopeDocs.map((doc) => ({
         docId: doc.docId,
         docDate: doc.docDate,
         redactedText: doc.redactedText,
@@ -137,7 +142,7 @@ function App() {
         embedder: getEmbedder(),
       })
     },
-    [docs, approved, docId, docDate, results, config, onDeviceAvailable],
+    [docs, selectedDocIds, approved, docId, docDate, results, config, onDeviceAvailable],
   )
 
   // --- Conditional rendering starts here (all hooks above) ---
@@ -151,7 +156,10 @@ function App() {
     )
   }
 
-  const trendRows = docs.flatMap((doc) =>
+  const scopedDocs = docs.filter(
+    (doc) => selectedDocIds === null || selectedDocIds.has(doc.docId),
+  )
+  const trendRows = scopedDocs.flatMap((doc) =>
     doc.labResults.map((result) => ({ result, docId: doc.docId, docDate: doc.docDate })),
   )
 
@@ -241,6 +249,16 @@ function App() {
     })
   }
 
+  function toggleDoc(docId: string) {
+    setSelectedDocIds((prev) => {
+      const base = prev ?? new Set(docs.map((d) => d.docId))
+      const next = new Set(base)
+      if (next.has(docId)) next.delete(docId)
+      else next.add(docId)
+      return next.size === docs.length ? null : next // all → treat as "all"
+    })
+  }
+
   function addCustomSpan(start: number, end: number) {
     const id = `c${customSpans.length}`
     setCustomSpans((prev) => [...prev, { id, start, end, type: 'CUSTOM' }])
@@ -298,6 +316,13 @@ function App() {
         labResults: results,
       })
       await refreshDocs()
+      // Auto-select the freshly approved document for search/trends.
+      if (docId !== null) {
+        setSelectedDocIds((prev) => {
+          if (prev === null) return null // all already in scope
+          return new Set([...prev, docId])
+        })
+      }
       setApproved(approvedRedaction)
     } catch (err) {
       setApproveError(
@@ -352,10 +377,31 @@ function App() {
         )}
 
         {docs.length > 0 && (
-          <p className="review-hint">
-            {docs.length} approved document{docs.length === 1 ? '' : 's'} on
-            this device (search and trends cover all of them).
-          </p>
+          <section aria-labelledby="docs-heading" className="intel-panel">
+            <h3 id="docs-heading">
+              Documents on this device ({scopedDocs.length} of {docs.length} in
+              scope)
+            </h3>
+            <p className="review-hint">
+              Pick which ones search and trends should use.
+            </p>
+            <ul className="doc-pick-list">
+              {docs.map((doc) => (
+                <li key={doc.docId}>
+                  <label className="doc-pick">
+                    <input
+                      type="checkbox"
+                      checked={selectedDocIds === null || selectedDocIds.has(doc.docId)}
+                      onChange={() => toggleDoc(doc.docId)}
+                      aria-label={`Include ${doc.label} in search and trends`}
+                    />
+                    {doc.label}
+                    {doc.docDate && <span className="review-hint"> — collected {doc.docDate}</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {docId === null && !parsing && <EmptyState />}
