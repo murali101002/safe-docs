@@ -71,8 +71,8 @@ function App() {
   // Local document registry. (Cloud sync is intentionally absent from this
   // build — everything stays on-device.)
   const [docs, setDocs] = useState<StoredDoc[]>([])
-  // Which registered docs search/trends should use; null = all.
-  const [selectedDocIds, setSelectedDocIds] = useState<Set<string> | null>(null)
+  // Multi-file selection: remaining PDFs awaiting their redaction review.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
 
   // Retrieval index is owned by RetrievalSection (built per approved doc).
 
@@ -114,10 +114,7 @@ function App() {
    */
   const ask = useCallback(
     async (question: string): Promise<AskOutcome> => {
-      const inScopeDocs = docs.filter(
-        (doc) => selectedDocIds === null || selectedDocIds.has(doc.docId),
-      )
-      let scope: AskScopeDoc[] = inScopeDocs.map((doc) => ({
+      let scope: AskScopeDoc[] = docs.map((doc) => ({
         docId: doc.docId,
         docDate: doc.docDate,
         redactedText: doc.redactedText,
@@ -142,7 +139,7 @@ function App() {
         embedder: getEmbedder(),
       })
     },
-    [docs, selectedDocIds, approved, docId, docDate, results, config, onDeviceAvailable],
+    [docs, approved, docId, docDate, results, config, onDeviceAvailable],
   )
 
   // --- Conditional rendering starts here (all hooks above) ---
@@ -156,26 +153,31 @@ function App() {
     )
   }
 
-  const scopedDocs = docs.filter(
-    (doc) => selectedDocIds === null || selectedDocIds.has(doc.docId),
-  )
-  const trendRows = scopedDocs.flatMap((doc) =>
+  const trendRows = docs.flatMap((doc) =>
     doc.labResults.map((result) => ({ result, docId: doc.docId, docDate: doc.docDate })),
   )
 
   async function onFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    // Photo path: on-device OCR queue (never the cloud). PDF path: local
-    // pdf.js extraction.
-    if (file.type.startsWith('image/')) {
+    const selected = Array.from(event.target.files ?? [])
+    if (selected.length === 0) return
+    // Photos all go to the on-device scan queue; PDFs are reviewed one at a
+    // time, with the rest queued for their own redaction review.
+    const images = selected.filter((f) => f.type.startsWith('image/'))
+    const pdfs = selected.filter((f) => !f.type.startsWith('image/'))
+    if (images.length > 0) {
       setError(null)
       setParsing(false)
       void requestScanPermissions()
-      getScanQueue().enqueue(file, file.name)
-      setScanning(file.name)
-      return
+      for (const image of images) getScanQueue().enqueue(image, image.name)
+      setScanning(images[0].name)
     }
+    if (pdfs.length === 0) return
+    setPendingFiles(pdfs.slice(1))
+    await processPdfFile(pdfs[0])
+    event.target.value = '' // allow re-selecting the same files later
+  }
+
+  async function processPdfFile(file: File): Promise<void> {
     setError(null)
     setParsing(true)
     setApproved(null)
@@ -249,16 +251,6 @@ function App() {
     })
   }
 
-  function toggleDoc(docId: string) {
-    setSelectedDocIds((prev) => {
-      const base = prev ?? new Set(docs.map((d) => d.docId))
-      const next = new Set(base)
-      if (next.has(docId)) next.delete(docId)
-      else next.add(docId)
-      return next.size === docs.length ? null : next // all → treat as "all"
-    })
-  }
-
   function addCustomSpan(start: number, end: number) {
     const id = `c${customSpans.length}`
     setCustomSpans((prev) => [...prev, { id, start, end, type: 'CUSTOM' }])
@@ -316,14 +308,13 @@ function App() {
         labResults: results,
       })
       await refreshDocs()
-      // Auto-select the freshly approved document for search/trends.
-      if (docId !== null) {
-        setSelectedDocIds((prev) => {
-          if (prev === null) return null // all already in scope
-          return new Set([...prev, docId])
-        })
-      }
       setApproved(approvedRedaction)
+      // Continue the batch: the next PDF gets its own redaction review.
+      const [next, ...rest] = pendingFiles
+      if (next !== undefined) {
+        setPendingFiles(rest)
+        await processPdfFile(next)
+      }
     } catch (err) {
       setApproveError(
         `Could not save the approval: ${err instanceof Error ? err.message : 'unknown error'}`,
@@ -355,10 +346,11 @@ function App() {
         <Onboarding />
 
         <label>
-          <p>Choose a medical record PDF or a photo of one:</p>
+          <p>Choose a medical record PDF or a photo of one (you can select several):</p>
           <input
             type="file"
             accept="application/pdf,image/*"
+            multiple
             onChange={onFileChange}
           />
         </label>
@@ -377,31 +369,10 @@ function App() {
         )}
 
         {docs.length > 0 && (
-          <section aria-labelledby="docs-heading" className="intel-panel">
-            <h3 id="docs-heading">
-              Documents on this device ({scopedDocs.length} of {docs.length} in
-              scope)
-            </h3>
-            <p className="review-hint">
-              Pick which ones search and trends should use.
-            </p>
-            <ul className="doc-pick-list">
-              {docs.map((doc) => (
-                <li key={doc.docId}>
-                  <label className="doc-pick">
-                    <input
-                      type="checkbox"
-                      checked={selectedDocIds === null || selectedDocIds.has(doc.docId)}
-                      onChange={() => toggleDoc(doc.docId)}
-                      aria-label={`Include ${doc.label} in search and trends`}
-                    />
-                    {doc.label}
-                    {doc.docDate && <span className="review-hint"> — collected {doc.docDate}</span>}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <p className="review-hint">
+            {docs.length} approved document{docs.length === 1 ? '' : 's'} on
+            this device (search and trends cover all of them).
+          </p>
         )}
 
         {docId === null && !parsing && <EmptyState />}
@@ -469,16 +440,25 @@ function App() {
               </>
             ) : (
               docText !== null && (
-                <RedactionReview
-                  text={docText}
-                  spans={[...spans, ...customSpans]}
-                  removedIds={removedIds}
-                  onToggle={toggleSpan}
-                  onAddCustom={addCustomSpan}
-                  onApprove={() => void onApprove()}
-                  approving={approving}
-                  approveError={approveError}
-                />
+                <>
+                  {pendingFiles.length > 0 && (
+                    <p role="status" className="review-hint">
+                      {pendingFiles.length} more document
+                      {pendingFiles.length === 1 ? '' : 's'} will follow this
+                      review after you approve.
+                    </p>
+                  )}
+                  <RedactionReview
+                    text={docText}
+                    spans={[...spans, ...customSpans]}
+                    removedIds={removedIds}
+                    onToggle={toggleSpan}
+                    onAddCustom={addCustomSpan}
+                    onApprove={() => void onApprove()}
+                    approving={approving}
+                    approveError={approveError}
+                  />
+                </>
               )
             )}
           </>
