@@ -368,13 +368,6 @@ function App() {
           />
         )}
 
-        {docs.length > 0 && (
-          <p className="review-hint">
-            {docs.length} approved document{docs.length === 1 ? '' : 's'} on
-            this device (search and trends cover all of them).
-          </p>
-        )}
-
         {docId === null && !parsing && <EmptyState />}
 
         {docId !== null && !parsing && (
