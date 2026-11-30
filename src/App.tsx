@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
-import { AuthScreen } from './auth/AuthScreen'
 import { useAuth } from './auth/useAuth'
 import { StatusBanner } from './components/StatusBanner'
 import { extractTextItems, groupRows } from './pdf/extract'
@@ -48,11 +47,8 @@ function getScanQueue(): ScanQueue {
   return appScanQueue
 }
 
-const SYNC_OPT_IN_KEY = 'safedocs_sync_opt_in'
-
 function App() {
-  const { user, loading, signOut } = useAuth()
-  const [showAuth, setShowAuth] = useState(false)
+  const { user, loading } = useAuth()
   const [results, setResults] = useState<LabResult[]>([])
   const [docDate, setDocDate] = useState<string | null>(null)
   const [docId, setDocId] = useState<string | null>(null)
@@ -73,11 +69,9 @@ function App() {
   const [onDeviceAvailable, setOnDeviceAvailable] = useState<boolean | null>(null)
   const [config, setConfig] = useState<RouterConfig>(ROUTER_DEFAULTS)
 
-  // Local document registry + opt-in cloud sync.
+  // Local document registry. (Cloud sync UI is intentionally absent from
+  // this build — everything stays on-device.)
   const [docs, setDocs] = useState<StoredDoc[]>([])
-  const [syncOptIn, setSyncOptIn] = useState<boolean>(
-    () => localStorage.getItem(SYNC_OPT_IN_KEY) === 'true',
-  )
   const [syncStatus, setSyncStatus] = useState<string | null>(null)
 
   // Retrieval index is owned by RetrievalSection (built per approved doc).
@@ -106,10 +100,6 @@ function App() {
       void loadRouterConfig().then(setConfig)
     })
   }, [refreshDocs])
-
-  useEffect(() => {
-    localStorage.setItem(SYNC_OPT_IN_KEY, syncOptIn ? 'true' : 'false')
-  }, [syncOptIn])
 
   const onRan = useCallback(
     (info: { target: 'device' | 'cloud'; cloudPreview?: string }) => {
@@ -158,13 +148,9 @@ function App() {
     return (
       <main>
         <h1>SafeDocs</h1>
-        <p role="status">Checking sign-in…</p>
+        <p role="status">Loading…</p>
       </main>
     )
-  }
-
-  if (showAuth) {
-    return <AuthScreen />
   }
 
   const trendRows = docs.flatMap((doc) =>
@@ -314,7 +300,7 @@ function App() {
         labResults: results,
       })
       await refreshDocs()
-      if (user !== null && syncOptIn) {
+      if (user !== null) {
         await syncCurrentDoc(approvedRedaction)
       }
       setApproved(approvedRedaction)
@@ -366,21 +352,8 @@ function App() {
           model. Cloud answers use approved redacted text only.
         </p>
         <p>
-          {user ? (
-            <>
-              Signed in.{' '}
-              <button type="button" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              Local-only mode — everything works on this computer.{' '}
-              <button type="button" onClick={() => setShowAuth(true)}>
-                Sign in
-              </button>
-            </>
-          )}
+          <strong>Local-only:</strong> everything is processed and stored on
+          this computer — no account needed.
         </p>
 
         <Onboarding />
@@ -460,22 +433,11 @@ function App() {
                       Retry redaction
                     </button>
                   </p>
-                  {user ? (
-                    <label className="sync-toggle">
-                      <input
-                        type="checkbox"
-                        checked={syncOptIn}
-                        onChange={(e) => setSyncOptIn(e.target.checked)}
-                      />
-                      Sync redacted chunks + lab rows to my Firebase account
-                      (no token map, no raw values)
-                    </label>
-                  ) : (
-                    <p className="review-hint">
-                      Local-only mode — sign in to enable optional sync.
-                    </p>
-                  )}
-                  {user !== null && syncOptIn && (
+                  <p className="review-hint">
+                    Optional cloud sync is not part of this demo — your data
+                    never leaves this device.
+                  </p>
+                  {user !== null && (
                     <p>
                       <button
                         type="button"
