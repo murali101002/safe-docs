@@ -435,6 +435,31 @@ function App() {
                   <p role="status">
                     The token map and document are stored only on this device.
                   </p>
+                  {approved.tokenMap.length > 0 ? (
+                    <div>
+                      <h4>What was redacted ({approved.tokenMap.length})</h4>
+                      <ul className="redacted-list">
+                        {approved.tokenMap.map((entry) => (
+                          <li key={entry.token}>
+                            <code>{entry.token}</code> — {entry.type}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="review-hint">No redactions were kept — the full text would be shared.</p>
+                  )}
+                  <details>
+                    <summary>
+                      See exactly what the cloud is allowed to receive (redacted text)
+                    </summary>
+                    <pre className="redacted-preview">{approved.redacted.text}</pre>
+                  </details>
+                  <p>
+                    <button type="button" onClick={() => setApproved(null)}>
+                      Retry redaction
+                    </button>
+                  </p>
                   {user ? (
                     <label className="sync-toggle">
                       <input
